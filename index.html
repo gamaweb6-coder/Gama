@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Venu IA - Matrix Editor</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    background: black;
+    touch-action: manipulation;
+  }
+  canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 0;
+  }
+  #contenedor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 100vw;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    z-index: 1;
+    pointer-events: none;
+  }
+  #nombre {
+    color: #0f0;
+    font-size: 3em;
+    margin-top: 2vh;
+    text-shadow: 0 0 10px #0f0;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  #imagenPrincipal {
+    width: 100%;
+    max-height: 40vh;
+    object-fit: contain;
+    margin-top: 1vh;
+    pointer-events: none;
+    border:5px solid red;
+  }
+  #indicador {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: gray;
+    margin-top: 20px;
+    box-shadow: 0 0 15px rgba(0,0,0,0.5);
+    transition: background 0.3s, box-shadow 0.3s;
+    pointer-events: none;
+    border:5px solid orange;
+  }
+  #editores {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    max-height: 45vh;
+    overflow-y: auto;
+    z-index: 2;
+  }
+  .editor-contenedor {
+    background: rgba(0,0,0,0.85);
+    margin-bottom: 10px;
+    padding: 5px;
+    border-radius: 8px;
+  }
+  .editor-contenedor div {
+    border: 2px solid #0f0;
+    border-radius: 5px;
+  }
+  .botones {
+    margin-top: 5px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+  button {
+    padding: 6px 12px;
+    font-size: 0.9em;
+    border: none;
+    border-radius: 5px;
+    background: #0f0;
+    color: #000;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="matrix"></canvas>
+
+<div id="contenedor">
+  <div id="nombre">Venu</div>
+  <img id="imagenPrincipal" src="https://i.ibb.co/q39DfQ58/IMG-20250629-WA0006.jpg" alt="Venu">
+  <div id="indicador"></div>
+</div>
+
+<div id="editores"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.11.2/ace.js"></script>
+<script>
+// Animación Matrix
+const canvas = document.getElementById("matrix");
+const ctx = canvas.getContext("2d");
+canvas.height = window.innerHeight;
+canvas.width = window.innerWidth;
+
+const letters = "01";
+const fontSize = 26;
+const columns = canvas.width / fontSize;
+const drops = Array(Math.floor(columns)).fill(1);
+
+function drawMatrix() {
+  ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#0F0";
+  ctx.font = `${fontSize}px monospace`;
+
+  for (let i = 0; i < drops.length; i++) {
+    const text = letters.charAt(Math.floor(Math.random() * letters.length));
+    ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+    if (drops[i] * fontSize > canvas.height || Math.random() > 0.975) {
+      drops[i] = 0;
+    }
+    drops[i]++;
+  }
+}
+setInterval(drawMatrix, 35);
+
+// Reconocimiento y síntesis de voz
+let reconocimiento = null;
+let bufferFrase = "";
+let temporizadorSilencio = null;
+let modoBloqueado = false;
+const indicador = document.getElementById("indicador");
+
+// 🔹 Memoria persistente
+let memoriaMensajes = JSON.parse(localStorage.getItem("memoriaVenu")) || [];
+
+function cambiarColor(color) {
+  indicador.style.background = color;
+}
+
+function hablar(texto) {
+  cambiarColor("red");
+  const voz = new SpeechSynthesisUtterance(texto);
+  voz.lang = "es-ES";
+  voz.pitch = 1.1;
+  voz.onend = () => cambiarColor("gray");
+  speechSynthesis.speak(voz);
+}
+
+function iniciarReconocimiento() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert("Tu navegador no soporta reconocimiento de voz.");
+    return;
+  }
+  reconocimiento = new SpeechRecognition();
+  reconocimiento.lang = "es-ES";
+  reconocimiento.interimResults = true;
+  reconocimiento.continuous = true;
+
+  reconocimiento.onresult = (event) => {
+    let textoDetectado = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      textoDetectado += event.results[i][0].transcript + " ";
+    }
+    bufferFrase = textoDetectado.trim().toLowerCase();
+    reiniciarTemporizadorSilencio();
+  };
+  reconocimiento.start();
+  cambiarColor("green");
+}
+
+function detenerReconocimiento() {
+  if (reconocimiento) reconocimiento.stop();
+  cambiarColor("gray");
+}
+
+function reiniciarTemporizadorSilencio() {
+  if (temporizadorSilencio) clearTimeout(temporizadorSilencio);
+  temporizadorSilencio = setTimeout(() => {
+    if (bufferFrase.trim()) {
+      procesarFrase(bufferFrase.trim());
+      bufferFrase = "";
+    }
+    detenerReconocimiento();
+  }, 2000);
+}
+
+function procesarFrase(frase) {
+  memoriaMensajes.push(frase);
+  localStorage.setItem("memoriaVenu", JSON.stringify(memoriaMensajes));
+
+  fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer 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"
+    },
+    body: JSON.stringify({
+      model: "llama3-70b-8192",
+      messages: [
+        { role: "system", content: "Eres Venu, una amiga simpática. te gusta hacer bromas y eres un poco habladora, no te gusta que te traten de manera inadecuada y si lo hacen te enojas hasta que se disculpen, en la interfaz que tienes no hanlas a travtde mensajes ya que el creador te dió una función que hace que puedas hablar, prácticamente tus mensajes se leen en voz alta, no hace falta que expliques eso pero tenlo en cuenta, si el usuario quiere eliminar las conversaciones solo basta con presionar tu nombre que se encuentra en la oarte superior de la pantalla, hablas en español y utilizas la jerga casual y evitas decir hola de manera consecutiva. para evitar conflictos preguntas al usuario su nombre para usarlo en conversaciones futuras." },
+        ...memoriaMensajes.map(m => ({ role: "user", content: m }))
+      ],
+      temperature: 0.7,
+      max_tokens: 1024
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    let respuesta = data.choices[0].message.content.trim();
+    procesarRespuesta(respuesta);
+  })
+  .catch(err => console.error(err));
+}
+
+document.body.addEventListener("click", (e) => {
+  if (!modoBloqueado && !e.target.closest("#editores")) iniciarReconocimiento();
+});
+
+document.getElementById("nombre").addEventListener("click", (e) => {
+  e.stopPropagation();
+  memoriaMensajes = [];
+  localStorage.removeItem("memoriaVenu");
+  hablar("Mi memoria ha sido reseteada.");
+});
+
+// Mostrar código en editores dinámicos
+function crearEditorConLenguaje(codigo, lenguaje) {
+  const contenedor = document.createElement("div");
+  contenedor.className = "editor-contenedor";
+
+  const codigoDiv = document.createElement("div");
+  codigoDiv.style.height = "200px";
+  codigoDiv.style.width = "100%";
+  contenedor.appendChild(codigoDiv);
+
+  const botones = document.createElement("div");
+  botones.className = "botones";
+  botones.innerHTML = `
+    <button class="btnQuitar">Quitar</button>
+    <button class="btnCopiar">Copiar</button>
+  `;
+  contenedor.appendChild(botones);
+
+  document.getElementById("editores").appendChild(contenedor);
+
+  const nuevoEditor = ace.edit(codigoDiv);
+  nuevoEditor.setTheme("ace/theme/monokai");
+  nuevoEditor.setValue(codigo, -1);
+
+  switch (lenguaje) {
+    case "python": nuevoEditor.session.setMode("ace/mode/python"); break;
+    case "html": nuevoEditor.session.setMode("ace/mode/html"); break;
+    case "css": nuevoEditor.session.setMode("ace/mode/css"); break;
+    case "json": nuevoEditor.session.setMode("ace/mode/json"); break;
+    default: nuevoEditor.session.setMode("ace/mode/javascript");
+  }
+
+  botones.querySelector(".btnQuitar").addEventListener("click", (e) => {
+    e.stopPropagation();
+    contenedor.remove();
+  });
+
+  botones.querySelector(".btnCopiar").addEventListener("click", (e) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(nuevoEditor.getValue());
+    alert("Código copiado al portapapeles");
+  });
+}
+
+function procesarRespuesta(respuesta) {
+  const matches = [...respuesta.matchAll(/```(\w+)?\n([\s\S]*?)```/g)];
+
+  if (matches.length > 0) {
+    const textoSinCodigo = respuesta.replace(/```[\s\S]*?```/g, "").trim();
+    if (textoSinCodigo) hablar(textoSinCodigo);
+
+    matches.forEach((m) => {
+      const lenguaje = m[1] ? m[1].toLowerCase() : "javascript";
+      const codigo = m[2].trim();
+      crearEditorConLenguaje(codigo, lenguaje);
+    });
+  } else {
+    hablar(respuesta);
+  }
+}
+</script>
+
+</body>
+</html>
